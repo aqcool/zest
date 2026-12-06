@@ -10,6 +10,7 @@
   "urlSchemes": ["zest"],
   "macos": {
     "minimumSystemVersion": "13.0",
+    "signingIdentity": "-",
     "extensions": [
       {
         "path": "extensions/macos/FinderSync/build/ZestFinderSync.appex"

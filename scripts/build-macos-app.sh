@@ -7,7 +7,7 @@ cd "${ROOT}"
 WITH_DMG=0
 INSTALL_APP=0
 NO_REGISTER=0
-SIGN_IDENTITY="${SIGN_IDENTITY:-}"
+SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 PLATFORM="${PLATFORM:-}"
 
 while [[ $# -gt 0 ]]; do
@@ -65,10 +65,7 @@ case "${PLATFORM}" in
 esac
 
 if [[ -z "${SIGN_IDENTITY}" ]]; then
-  SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(.*\)".*/\1/p' | head -n 1 || true)"
-  if [[ -z "${SIGN_IDENTITY}" ]]; then
-    SIGN_IDENTITY="-"
-  fi
+  SIGN_IDENTITY="-"
 fi
 
 echo "==> 1/4 编译并预签 FinderSync 扩展 (arch=${EXT_ARCH}, sign=${SIGN_IDENTITY})"
@@ -105,6 +102,7 @@ if [[ "${NO_REGISTER}" -eq 1 ]]; then
   exit 0
 fi
 
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 TARGET_APP="${APP_BUNDLE}"
 if [[ "${INSTALL_APP}" -eq 1 ]]; then
   echo "==> 安装到 /Applications/Zest.app"
@@ -113,13 +111,14 @@ if [[ "${INSTALL_APP}" -eq 1 ]]; then
   pluginkit -r "${APP_BUNDLE}/Contents/PlugIns/ZestFinderSync.appex" 2>/dev/null || true
   rm -rf "/Applications/Zest.app"
   ditto "${APP_BUNDLE}" "/Applications/Zest.app"
+  "${LSREGISTER}" -u "${APP_BUNDLE}" 2>/dev/null || true
+  rm -rf "${APP_BUNDLE}"
   TARGET_APP="/Applications/Zest.app"
 fi
 
 echo "==> 4/4 向 LaunchServices 与 pluginkit 注册 FinderSync 扩展"
 killall ZestFinderSync 2>/dev/null || true
 
-LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 if [[ -x "${LSREGISTER}" ]]; then
   "${LSREGISTER}" -f "${TARGET_APP}"
 fi
