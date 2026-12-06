@@ -1,0 +1,19 @@
+{
+  "name": "Zest",
+  "slug": "zest",
+  "identifier": "io.github.zestapp.zest",
+  "version": "0.1.0",
+  "license": "MIT",
+  "icon": "resources/icon.png",
+  "main": "./cmd/zest",
+  "out": "build",
+  "urlSchemes": ["zest"],
+  "macos": {
+    "minimumSystemVersion": "13.0",
+    "extensions": [
+      {
+        "path": "extensions/macos/FinderSync/build/ZestFinderSync.appex"
+      }
+    ]
+  }
+}

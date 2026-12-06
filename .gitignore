@@ -1,0 +1,16 @@
+# Build outputs & packaging artifacts
+build/
+extensions/macos/FinderSync/build/
+.mygo/
+*.dmg
+*.pkg
+*.app/
+*.appex/
+*.part
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
