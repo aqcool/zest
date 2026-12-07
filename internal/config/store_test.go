@@ -217,3 +217,39 @@ func TestLoadFromDirMigratesLegacyMenuSchema(t *testing.T) {
 		t.Fatal("expected legacy disabled state for open_terminal to be preserved")
 	}
 }
+
+func TestWindowSnapDefaultsTrueForLegacyConfig(t *testing.T) {
+	if !Default().WindowSnap {
+		t.Fatal("expected Default().WindowSnap to be true")
+	}
+
+	dir := t.TempDir()
+	legacy := `{"theme": "paper", "auto_dedupe": false}`
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(legacy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := LoadFromDir(dir)
+	if err != nil {
+		t.Fatalf("LoadFromDir failed: %v", err)
+	}
+	if !store.Get().WindowSnap {
+		t.Fatal("expected legacy config without window_snap to default true")
+	}
+	if store.Get().AutoDedupe {
+		t.Fatal("expected explicit false auto_dedupe in legacy config to be preserved")
+	}
+
+	if err := store.Update(func(c *AppConfig) {
+		c.WindowSnap = false
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := LoadFromDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.Get().WindowSnap {
+		t.Fatal("expected explicit false window_snap to persist")
+	}
+}

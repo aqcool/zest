@@ -374,3 +374,50 @@ func TestCaptureHUDLoupeFollowsPointerWithoutManualFrame(t *testing.T) {
 		t.Fatal("expected handleCanvasInput to return false outside existing selection")
 	}
 }
+
+func TestCaptureHUDWindowProximityAndEdgeSnap(t *testing.T) {
+	img := image.NewNRGBA(image.Rect(0, 0, 800, 500))
+	snap := &capture.Snapshot{
+		Img:    img,
+		Bounds: mygo.Rectangle{X: 0, Y: 0, Width: 800, Height: 500},
+		Scale:  1.0,
+	}
+	sess := NewCaptureSession(NewAppState(nil), snap, CaptureCallbacks{})
+	defer sess.Close()
+	sess.SetWindowSnap([]capture.WindowInfo{
+		{ID: 1, Title: "Terminal", Bounds: image.Rect(100, 80, 500, 360)},
+	})
+
+	// 1. 距离目标窗口边缘 10px（x=90, y=180）时仍能自动吸附高亮，单击即选中整个窗口
+	sess.handleCanvasInput(ui.InputEvent{Kind: ui.InputPointerMove, X: 90, Y: 180}, 800, 500)
+	if sess.hoveredWinIndex != 0 {
+		t.Fatalf("expected proximity snap to window 0 at (90,180), got %d", sess.hoveredWinIndex)
+	}
+	sess.handleCanvasInput(ui.InputEvent{Kind: ui.InputPointerDown, Button: 0, X: 90, Y: 180}, 800, 500)
+	sess.handleCanvasInput(ui.InputEvent{Kind: ui.InputPointerUp, Button: 0, X: 90, Y: 180}, 800, 500)
+	if !sess.hasSel || sess.selX != 100 || sess.selY != 80 || sess.selW != 400 || sess.selH != 280 {
+		t.Fatalf("expected click near window to select 100,80 400x280, got hasSel=%v (%.0f,%.0f %.0fx%.0f)",
+			sess.hasSel, sess.selX, sess.selY, sess.selW, sess.selH)
+	}
+
+	// 右键取消选区后，移动到远离窗口的位置 (20, 20) 不应吸附
+	sess.handleCanvasInput(ui.InputEvent{Kind: ui.InputPointerDown, Button: 1, X: 20, Y: 20}, 800, 500)
+	if sess.hasSel || sess.hoveredWinIndex != -1 {
+		t.Fatalf("expected no snap at (20,20), got hasSel=%v hovered=%d", sess.hasSel, sess.hoveredWinIndex)
+	}
+
+	// 2. 自由拖拽框选，终点靠近窗口右下角 6px 内 (495, 356) 时自动磁吸至 (500, 360)
+	sess.handleCanvasInput(ui.InputEvent{Kind: ui.InputPointerDown, Button: 0, X: 200, Y: 150}, 800, 500)
+	sess.handleCanvasInput(ui.InputEvent{Kind: ui.InputPointerMove, X: 495, Y: 356}, 800, 500)
+	if sess.selX != 200 || sess.selY != 150 || sess.selW != 300 || sess.selH != 210 {
+		t.Fatalf("expected magnetic edge snap to (200,150 300x210), got (%.0f,%.0f %.0fx%.0f)",
+			sess.selX, sess.selY, sess.selW, sess.selH)
+	}
+
+	// 3. 按住 Alt 键拖动时临时禁用磁吸
+	sess.handleCanvasInput(ui.InputEvent{Kind: ui.InputPointerMove, Mods: ui.Alt, X: 495, Y: 356}, 800, 500)
+	if sess.selW != 295 || sess.selH != 206 {
+		t.Fatalf("expected Alt to disable edge snap (295x206), got %.0fx%.0f", sess.selW, sess.selH)
+	}
+	sess.handleCanvasInput(ui.InputEvent{Kind: ui.InputPointerUp, Button: 0, Mods: ui.Alt, X: 495, Y: 356}, 800, 500)
+}

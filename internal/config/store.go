@@ -63,6 +63,7 @@ type AppConfig struct {
 	Atmosphere   theme.AtmosphereID `json:"atmosphere"`
 	SilentLaunch bool               `json:"silent_launch"`
 	AutoDedupe   bool               `json:"auto_dedupe"`
+	WindowSnap   bool               `json:"window_snap"`
 	Shortcuts    ShortcutConfig     `json:"shortcuts"`
 	RightClick   RightClickConfig   `json:"right_click"`
 }
@@ -97,6 +98,7 @@ func Default() AppConfig {
 		Atmosphere:   theme.AtmoOcean,
 		SilentLaunch: true,
 		AutoDedupe:   true,
+		WindowSnap:   true,
 		Shortcuts: ShortcutConfig{
 			RegionCapture: "Alt+A",
 			ScrollCapture: "Alt+S",
@@ -203,7 +205,9 @@ func LoadFromDir(dir string) (*Store, error) {
 		return s, err
 	}
 
-	var parsed AppConfig
+	parsed := Default()
+	parsed.RightClick.MenuSchemaVersion = 0
+	parsed.RightClick.TemplatesVersion = 0
 	if err := json.Unmarshal(data, &parsed); err == nil {
 		if parsed.Theme == "" {
 			parsed.Theme = theme.Paper

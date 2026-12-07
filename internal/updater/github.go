@@ -21,7 +21,7 @@ const (
 	// DefaultAPIBase 是 GitHub REST API 根地址。
 	DefaultAPIBase = "https://api.github.com"
 	// FallbackVersion 在无法读取应用构建版本号时兜底使用。
-	FallbackVersion = "0.1.0"
+	FallbackVersion = "0.1.1"
 )
 
 // Options 配置更新检查与下载行为，主要用于测试或自定义镜像源。

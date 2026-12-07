@@ -477,7 +477,7 @@ func main() {
 			}
 
 			var winList []capture.WindowInfo
-			if mode == modeWindow {
+			if mode == modeWindow || state.Cfg.WindowSnap {
 				if wins, werr := capture.ListWindows(display); werr == nil {
 					winList = wins
 				}
@@ -513,6 +513,10 @@ func main() {
 				})
 
 				switch mode {
+				case modeRegion:
+					if state.Cfg.WindowSnap && len(winList) > 0 {
+						sess.SetWindowSnap(winList)
+					}
 				case modeWindow:
 					if len(winList) > 0 {
 						sess.SetWindowSnap(winList)
@@ -526,6 +530,9 @@ func main() {
 						)
 					}
 				case modeScrollSelect:
+					if state.Cfg.WindowSnap && len(winList) > 0 {
+						sess.SetWindowSnap(winList)
+					}
 					sess.SetScrollSelectMode(true)
 				}
 

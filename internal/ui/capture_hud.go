@@ -82,6 +82,8 @@ type CaptureSession struct {
 	windowSnap      bool
 	scrollSelect    bool
 	hoveredWinIndex int
+	snapGuideX      []float32
+	snapGuideY      []float32
 
 	textEditing bool
 	textX       float32
@@ -342,7 +344,10 @@ func (s *CaptureSession) handleCanvasInput(ev ui.InputEvent, winW, winH float32)
 				dirty = true
 			}
 			if s.windowSnap && !s.hasSel {
-				idx := s.findWindowIndexAt(ev.X, ev.Y)
+				idx := -1
+				if ev.Mods&ui.Alt == 0 {
+					idx = s.findWindowIndexAt(ev.X, ev.Y)
+				}
 				if idx != s.hoveredWinIndex {
 					s.hoveredWinIndex = idx
 					dirty = true
@@ -350,7 +355,7 @@ func (s *CaptureSession) handleCanvasInput(ev ui.InputEvent, winW, winH float32)
 			}
 			return dirty
 		}
-		s.updateDrag(ev.X, ev.Y, winW, winH)
+		s.updateDrag(ev.X, ev.Y, winW, winH, ev.Mods&ui.Alt != 0)
 		return true
 
 	case ui.InputPointerDown:
@@ -361,10 +366,17 @@ func (s *CaptureSession) handleCanvasInput(ev ui.InputEvent, winW, winH float32)
 					s.hoveredHandle = ""
 					s.hoveredInSel = false
 					s.ocrHoverIdx = -1
+					s.snapGuideX = nil
+					s.snapGuideY = nil
 					s.clearOCR()
 					s.activeTool = capture.ToolNone
 					s.annotations = nil
 					s.redoStack = nil
+					if s.windowSnap && ev.Mods&ui.Alt == 0 {
+						s.hoveredWinIndex = s.findWindowIndexAt(ev.X, ev.Y)
+					} else {
+						s.hoveredWinIndex = -1
+					}
 				} else {
 					s.Close()
 				}
@@ -463,7 +475,11 @@ func (s *CaptureSession) handleCanvasInput(ev ui.InputEvent, winW, winH float32)
 		}
 
 		if s.windowSnap && !s.hasSel {
-			s.hoveredWinIndex = s.findWindowIndexAt(ev.X, ev.Y)
+			if ev.Mods&ui.Alt == 0 {
+				s.hoveredWinIndex = s.findWindowIndexAt(ev.X, ev.Y)
+			} else {
+				s.hoveredWinIndex = -1
+			}
 		}
 
 		s.clearOCR()
@@ -505,6 +521,8 @@ func (s *CaptureSession) handleCanvasInput(ev ui.InputEvent, winW, winH float32)
 		s.draftAnno = nil
 		s.drag = dragNone
 		s.resizeDir = ""
+		s.snapGuideX = nil
+		s.snapGuideY = nil
 		if s.hasSel && s.selW >= 2 && s.selH >= 2 {
 			s.hoveredHandle = s.hitResizeHandle(ev.X, ev.Y)
 			s.hoveredInSel = s.hoveredHandle == "" && s.pointInSel(ev.X, ev.Y)
@@ -520,9 +538,12 @@ func (s *CaptureSession) handleCanvasInput(ev ui.InputEvent, winW, winH float32)
 	return false
 }
 
-func (s *CaptureSession) updateDrag(mx, my, winW, winH float32) {
+func (s *CaptureSession) updateDrag(mx, my, winW, winH float32, disableSnap bool) {
 	dx := mx - s.dragStartX
 	dy := my - s.dragStartY
+	s.snapGuideX = s.snapGuideX[:0]
+	s.snapGuideY = s.snapGuideY[:0]
+	allowEdgeSnap := s.windowSnap && len(s.windows) > 0 && !disableSnap
 
 	switch s.drag {
 	case dragCreateSel:
@@ -530,6 +551,26 @@ func (s *CaptureSession) updateDrag(mx, my, winW, winH float32) {
 		y1 := clampF(s.dragStartY, 0, winH)
 		x2 := clampF(mx, 0, winW)
 		y2 := clampF(my, 0, winH)
+		if allowEdgeSnap {
+			minY, maxY := min(y1, y2), max(y1, y2)
+			minX, maxX := min(x1, x2), max(x1, x2)
+			if sx1, ok := s.snapXEdge(x1, minY, maxY, winW); ok {
+				x1 = sx1
+				s.snapGuideX = append(s.snapGuideX, sx1)
+			}
+			if sx2, ok := s.snapXEdge(x2, minY, maxY, winW); ok {
+				x2 = sx2
+				s.snapGuideX = append(s.snapGuideX, sx2)
+			}
+			if sy1, ok := s.snapYEdge(y1, minX, maxX, winH); ok {
+				y1 = sy1
+				s.snapGuideY = append(s.snapGuideY, sy1)
+			}
+			if sy2, ok := s.snapYEdge(y2, minX, maxX, winH); ok {
+				y2 = sy2
+				s.snapGuideY = append(s.snapGuideY, sy2)
+			}
+		}
 		if x1 > x2 {
 			x1, x2 = x2, x1
 		}
@@ -539,8 +580,19 @@ func (s *CaptureSession) updateDrag(mx, my, winW, winH float32) {
 		s.selX, s.selY, s.selW, s.selH = x1, y1, x2-x1, y2-y1
 
 	case dragMoveSel:
-		s.selX = clampF(s.origSelX+dx, 0, max(0, winW-s.origSelW))
-		s.selY = clampF(s.origSelY+dy, 0, max(0, winH-s.origSelH))
+		nx := clampF(s.origSelX+dx, 0, max(0, winW-s.origSelW))
+		ny := clampF(s.origSelY+dy, 0, max(0, winH-s.origSelH))
+		if allowEdgeSnap {
+			if sx, gx, ok := s.snapMovedX(nx, s.origSelW, ny, ny+s.origSelH, winW); ok {
+				nx = clampF(sx, 0, max(0, winW-s.origSelW))
+				s.snapGuideX = append(s.snapGuideX, gx)
+			}
+			if sy, gy, ok := s.snapMovedY(ny, s.origSelH, nx, nx+s.origSelW, winH); ok {
+				ny = clampF(sy, 0, max(0, winH-s.origSelH))
+				s.snapGuideY = append(s.snapGuideY, gy)
+			}
+		}
+		s.selX, s.selY = nx, ny
 
 	case dragResizeSel:
 		x, y, w, h := s.origSelX, s.origSelY, s.origSelW, s.origSelH
@@ -560,6 +612,32 @@ func (s *CaptureSession) updateDrag(mx, my, winW, winH float32) {
 			nh := clampF(h-dy, minSize, y+h)
 			y += h - nh
 			h = nh
+		}
+		if allowEdgeSnap {
+			if containsDir(s.resizeDir, 'e') {
+				if sx, ok := s.snapXEdge(x+w, y, y+h, winW); ok && sx-x >= minSize && sx <= winW {
+					w = sx - x
+					s.snapGuideX = append(s.snapGuideX, sx)
+				}
+			} else if containsDir(s.resizeDir, 'w') {
+				if sx, ok := s.snapXEdge(x, y, y+h, winW); ok && (x+w)-sx >= minSize && sx >= 0 {
+					w = (x + w) - sx
+					x = sx
+					s.snapGuideX = append(s.snapGuideX, sx)
+				}
+			}
+			if containsDir(s.resizeDir, 's') {
+				if sy, ok := s.snapYEdge(y+h, x, x+w, winH); ok && sy-y >= minSize && sy <= winH {
+					h = sy - y
+					s.snapGuideY = append(s.snapGuideY, sy)
+				}
+			} else if containsDir(s.resizeDir, 'n') {
+				if sy, ok := s.snapYEdge(y, x, x+w, winH); ok && (y+h)-sy >= minSize && sy >= 0 {
+					h = (y + h) - sy
+					y = sy
+					s.snapGuideY = append(s.snapGuideY, sy)
+				}
+			}
 		}
 		s.selX, s.selY, s.selW, s.selH = x, y, w, h
 
@@ -630,6 +708,15 @@ func (s *CaptureSession) paintScene(p *ui.Painter, r ui.Rect, t theme.Tokens) {
 		})
 
 		p.Stroke(selBox, t.Accent, 0, 1.5)
+		if len(s.snapGuideX) > 0 || len(s.snapGuideY) > 0 {
+			guideCol := t.Accent.Alpha(0.75)
+			for _, gx := range s.snapGuideX {
+				p.Fill(ui.Rect{X: gx - 0.5, Y: r.Y, W: 1, H: r.H}, guideCol, 0)
+			}
+			for _, gy := range s.snapGuideY {
+				p.Fill(ui.Rect{X: r.X, Y: gy - 0.5, W: r.W, H: 1}, guideCol, 0)
+			}
+		}
 		white := ui.Hex("#FFFFFF")
 		activeHandle := s.hoveredHandle
 		if s.drag == dragResizeSel {
@@ -1658,6 +1745,11 @@ func (s *CaptureSession) commitScroll() {
 	}
 }
 
+const (
+	windowProximitySnapPx float32 = 18
+	edgeSnapThresholdPx   float32 = 8
+)
+
 func (s *CaptureSession) findWindowIndexAt(x, y float32) int {
 	pt := image.Pt(int(math.Round(float64(x))), int(math.Round(float64(y))))
 	for i, w := range s.windows {
@@ -1665,7 +1757,117 @@ func (s *CaptureSession) findWindowIndexAt(x, y float32) int {
 			return i
 		}
 	}
-	return -1
+
+	bestIdx := -1
+	bestDist := windowProximitySnapPx + 0.001
+	for i, w := range s.windows {
+		dx := float32(0)
+		if x < float32(w.Bounds.Min.X) {
+			dx = float32(w.Bounds.Min.X) - x
+		} else if x > float32(w.Bounds.Max.X) {
+			dx = x - float32(w.Bounds.Max.X)
+		}
+		dy := float32(0)
+		if y < float32(w.Bounds.Min.Y) {
+			dy = float32(w.Bounds.Min.Y) - y
+		} else if y > float32(w.Bounds.Max.Y) {
+			dy = y - float32(w.Bounds.Max.Y)
+		}
+		dist := float32(math.Hypot(float64(dx), float64(dy)))
+		if dist < bestDist {
+			bestDist = dist
+			bestIdx = i
+		}
+	}
+	return bestIdx
+}
+
+func (s *CaptureSession) snapXEdge(val, minY, maxY, winW float32) (float32, bool) {
+	bestVal := val
+	bestDist := edgeSnapThresholdPx + 0.001
+	found := false
+
+	check := func(cand float32) {
+		d := float32(math.Abs(float64(val - cand)))
+		if d < bestDist {
+			bestDist = d
+			bestVal = cand
+			found = true
+		}
+	}
+
+	check(0)
+	check(winW)
+	for _, w := range s.windows {
+		if float32(w.Bounds.Max.Y) < minY-32 || float32(w.Bounds.Min.Y) > maxY+32 {
+			continue
+		}
+		check(float32(w.Bounds.Min.X))
+		check(float32(w.Bounds.Max.X))
+	}
+	return bestVal, found
+}
+
+func (s *CaptureSession) snapYEdge(val, minX, maxX, winH float32) (float32, bool) {
+	bestVal := val
+	bestDist := edgeSnapThresholdPx + 0.001
+	found := false
+
+	check := func(cand float32) {
+		d := float32(math.Abs(float64(val - cand)))
+		if d < bestDist {
+			bestDist = d
+			bestVal = cand
+			found = true
+		}
+	}
+
+	check(0)
+	check(winH)
+	for _, w := range s.windows {
+		if float32(w.Bounds.Max.X) < minX-32 || float32(w.Bounds.Min.X) > maxX+32 {
+			continue
+		}
+		check(float32(w.Bounds.Min.Y))
+		check(float32(w.Bounds.Max.Y))
+	}
+	return bestVal, found
+}
+
+func (s *CaptureSession) snapMovedX(x, w, minY, maxY, winW float32) (newX, guideX float32, ok bool) {
+	lx, okL := s.snapXEdge(x, minY, maxY, winW)
+	rx, okR := s.snapXEdge(x+w, minY, maxY, winW)
+	switch {
+	case okL && okR:
+		if math.Abs(float64(lx-x)) <= math.Abs(float64(rx-(x+w))) {
+			return lx, lx, true
+		}
+		return rx - w, rx, true
+	case okL:
+		return lx, lx, true
+	case okR:
+		return rx - w, rx, true
+	default:
+		return x, 0, false
+	}
+}
+
+func (s *CaptureSession) snapMovedY(y, h, minX, maxX, winH float32) (newY, guideY float32, ok bool) {
+	ty, okT := s.snapYEdge(y, minX, maxX, winH)
+	by, okB := s.snapYEdge(y+h, minX, maxX, winH)
+	switch {
+	case okT && okB:
+		if math.Abs(float64(ty-y)) <= math.Abs(float64(by-(y+h))) {
+			return ty, ty, true
+		}
+		return by - h, by, true
+	case okT:
+		return ty, ty, true
+	case okB:
+		return by - h, by, true
+	default:
+		return y, 0, false
+	}
 }
 
 func (s *CaptureSession) logicalRect() image.Rectangle {

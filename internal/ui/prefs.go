@@ -400,6 +400,14 @@ func (s *AppState) prefsGeneralTab(c *ui.Context, t theme.Tokens) {
 			}
 			hairlineDivider(c, t)
 			s.groupedToggleRow(
+				c, t, "cfg-window-snap",
+				"截图自动吸附窗口",
+				"靠近或悬停窗口自动选中，按住 Alt 可临时取消磁吸",
+				&s.Cfg.WindowSnap,
+				nil,
+			)
+			hairlineDivider(c, t)
+			s.groupedToggleRow(
 				c, t, "cfg-dedupe",
 				"滚动拼接自动去重",
 				"自动裁除相邻重叠区域",
