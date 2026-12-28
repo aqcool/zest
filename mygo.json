@@ -2,7 +2,7 @@
   "name": "Zest",
   "slug": "zest",
   "identifier": "io.github.zestapp.zest",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "MIT",
   "icon": "resources/icon.png",
   "main": "./cmd/zest",
@@ -10,6 +10,9 @@
   "urlSchemes": ["zest"],
   "macos": {
     "minimumSystemVersion": "13.0",
+    "infoPlist": {
+      "LSUIElement": true
+    },
     "signingIdentity": "-",
     "extensions": [
       {
